@@ -561,7 +561,8 @@ fun MainScreen(vm: MainViewModel) {
                     )
                 }
                 Text(
-                    "请在系统「开发者选项 → 选择模拟位置信息应用」中选择本应用。" +
+                    "请在系统「开发者选项 → 位置信息 → 选择模拟位置信息应用」中选择本应用" +
+                        "（ColorOS 的该入口在开发者选项页面底部的位置信息分组）。" +
                         "开始后可通过通知栏暂停、继续或停止。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -731,8 +732,8 @@ private fun PermissionCard(
             if (granted) {
                 "系统会将本应用注入的位置标记为模拟位置。可在通知栏随时暂停或停止。"
             } else {
-                "请打开开发者选项，在「选择模拟位置信息应用」中选择「校园模拟定位」，" +
-                    "然后返回本页。若开发者选项未启用，请先在「关于手机」中连续点按版本号。"
+                "请打开开发者选项，滚动到页面底部的「位置信息」分组，在「选择模拟位置信息应用」" +
+                    "中选择「校园模拟定位」，然后返回本页。若开发者选项未启用，请先在「关于手机」中连续点按版本号。"
             },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant

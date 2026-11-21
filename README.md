@@ -50,31 +50,26 @@ app/build/outputs/apk/debug/app-debug.apk
 ```
 
 - 构建时间：2026-11-21
-- 大小：31,290,823 字节
-- SHA-256：`9112407555BCECA68B73D104624DB3892BAF97220F6AE4A15C98DD9F226B57C7`
+- 版本：1.1（versionCode 2）
+- 大小：25,611,551 字节
+- SHA-256：`DACE1716AA263B2E977D82126521C337E05361BF2478843EEDFBD1CAC67E71DB`
 - 签名：Android Debug 证书（仅用于测试安装，不用于上架）
 
 已发布的安装包见 GitHub Releases：
 https://github.com/breakzero39-arch/CampusMockGps/releases
 
-`dist/CampusMockGps-1.0-debug.apk` 是本地副本，`dist/` 不纳入仓库；仓库通过 Release 资产分发 APK。
+`dist/CampusMockGps-1.1-debug.apk` 是本地副本，`dist/` 不纳入仓库；仓库通过 Release 资产分发 APK。
 
 ## 安装与授权（OPPO Find X8 / ColorOS）
 
 1. 将 `app-debug.apk` 传到手机并安装；如系统提示，允许“安装未知应用”。
    也可用 adb：`adb install -r app-debug.apk`。
 2. 打开系统 **设置 → 关于本机 → 版本信息**，连续点按“版本号”7 次，启用开发者选项。
-3. 打开 **设置 → 系统设置 → 开发者选项 → 选择模拟位置信息应用**，选择 **校园模拟定位**。
-   （ColorOS 各版本菜单名可能略有差异，核心是“选择模拟位置信息应用”。）
+3. 打开 **设置 → 系统设置 → 开发者选项**，滚动到页面底部的 **「位置信息」** 分组 → **选择模拟位置信息应用** → **校园模拟定位**。
+   ColorOS 的入口不在「调试」分组，而在页面底部的「位置信息」；部分版本名称略有差异。
 
-   **如果 ColorOS 开发者选项里根本没有这一项**，可以开启 USB 调试后用 adb 直接授予系统 app-op（无需 Root）：
-
-   ```
-   adb shell appops set com.campusmock android:mock_location allow
-   adb shell appops get com.campusmock android:mock_location
-   ```
-
-   第二条应显示 `android:mock_location: allow`。该 app-op 就是系统“选择模拟位置信息应用”底层写入的权限，效果相同。
+   - **列表里没有本应用**：确认安装的是 **v1.1 或更高**。v1.0 没有在 Manifest 中声明 `ACCESS_MOCK_LOCATION`，不会出现在该列表里；安装 v1.1 后退出开发者选项再重新进入。
+   - 在 Android 17 / ColorOS 上，`adb shell appops set com.campusmock android:mock_location allow` 会被系统拒绝（shell 缺少 `MANAGE_APP_OPS_MODES`），**不能**作为替代方案；请使用系统选择器。
 
 4. 打开本应用，按提示授予定位权限与通知权限。Android 14+ 运行 `location` 类型前台服务必须持有定位权限。
 5. 建议在 **应用设置 → 耗电管理** 中允许后台运行，并关闭电池优化；ColorOS 还需要允许“自启动”，否则锁屏后可能被系统清理。
@@ -111,13 +106,13 @@ https://github.com/breakzero39-arch/CampusMockGps/releases
 
 - 更新包必须与已安装应用使用**同一签名**。本项目默认使用 Debug 签名，换一台电脑重新构建会生成不同的 Debug 密钥，更新包会被拒绝。正式分发请配置固定的 release keystore。
 - 安装更新会结束当前应用进程，正在运行的模拟会停止。
-- 发布新版本：修改 `versionCode` / `versionName` → `gradlew.bat assembleDebug` → 在 GitHub 创建新的 tag（如 `v1.1`）并上传 `app-debug.apk` 资产。也可以使用：
+- 发布新版本：修改 `versionCode` / `versionName` → `gradlew.bat assembleDebug` → 在 GitHub 创建新的 tag（如 `v1.2`）并上传 `app-debug.apk` 资产。也可以使用：
 
   ```
-  gh release create v1.1 app/build/outputs/apk/debug/app-debug.apk --title "v1.1" --notes "更新说明"
+  gh release create v1.2 app/build/outputs/apk/debug/app-debug.apk --title "v1.2" --notes "更新说明"
   ```
 
-- 当前 Release 为 `v1.0`，因此安装 v1.0 后检查更新会显示“已是最新版本”。发布 v1.1 后即可验证完整的下载/安装流程。
+- 当前 Release 为 `v1.1`。v1.0 缺少 `ACCESS_MOCK_LOCATION`，不会出现在模拟位置应用列表里；v1.0 用户可通过应用内更新升级到 v1.1 后正常使用。
 
 ## 预设场地与数据来源
 
@@ -198,13 +193,29 @@ gradlew.bat testDebugUnitTest
 | `PresetsTest` | 三个场地、唯一 ID、路线点数、路线长度范围、经纬度范围、预设副本隔离 |
 | `UpdateLogicTest` | GitHub Release JSON 解析、APK 资产筛选、无效 JSON、数字版本比较 |
 
+### 真机验证（已完成，2026-11-21）
+
+设备：OPPO PKT110，Android 17（SDK 37），ColorOS。
+
+已实测通过：
+
+- 应用出现在 **开发者选项 → 位置信息 → 选择模拟位置信息应用** 列表；选中后 app-op 为 `MOCK_LOCATION: allow`，应用首页显示“模拟位置权限已开启”。
+- 开始模拟后 `dumpsys location` 显示：
+  - `gps provider [mock]`
+  - `identity=com.campusmock`
+  - 速度 `1.6667 m/s`（6 km/h）、方向约 `214.96°`、精度 5 m、高度 20 m
+- 界面状态依次为“运行中 → 已暂停 → 运行中 → 未启动”，计时和距离正确更新；停止后前台服务消失，`gps provider [mock]` 被移除。
+- 应用内“检查更新”访问 GitHub Releases 成功，显示“已是最新版本 v1.1”。
+
+尚未在真机覆盖：锁屏 5 分钟持续注入、1/12 km/h 全速段、顺/逆时针与有限圈数、围栏越界启动拦截、定位权限拒绝路径。
+
 ### 设备/仪器测试（已编译，未运行）
 
 `app/src/androidTest/java/com/campusmock/MockLocationServiceTest.kt` 覆盖前台服务启动 → 单点注入 → 暂停 → 继续 → 停止并释放提供器的完整生命周期。
 
-当前环境没有连接 Android 设备，也没有可用的硬件加速模拟器，因此**该测试未实际执行**。在真机上运行前需要：
+自动化仪器测试**仍未执行**（无可用模拟器）；上述真机手工验证已完成同一核心链路。在真机上运行前需要：
 
-1. 在开发者选项中将本应用选为模拟位置应用；
+1. 在开发者选项 → 位置信息 中将本应用选为模拟位置应用；
 2. 先手动打开一次应用（Android 12+ 限制后台启动前台服务）；
 3. 执行 `gradlew.bat connectedDebugAndroidTest`。
 
@@ -216,19 +227,18 @@ gradlew.bat lintDebug
 
 结果：通过（无 Error；仅有依赖版本可更新、`addTestProvider` 过时 API 等警告）。
 
-### 建议的真机手工验收
+### 建议继续手工验收
 
-- 三个场地逐一启动，确认通知栏出现进度、地图位置移动；
+- 三个场地逐一启动，确认通知栏出现进度、地图位置移动（竹园场已实测）；
 - 分别测试 1 km/h 与 12 km/h、顺/逆时针、有限圈数；
 - 暂停 1 分钟后继续，确认距离与时间没有跳变；
 - 锁屏 5 分钟，确认仍持续注入（需关闭电池优化）；
 - 把围栏改小到路线越界，确认无法启动并显示越界坐标；
 - 在开发者选项中取消本应用的模拟位置授权，确认启动时给出明确错误且不创建提供器；
 - 在 Android 14+ 上拒绝定位权限，确认启动被拒绝并提示原因；
-- 停止后确认系统设置中不再有本应用留下的测试提供器，通知消失；
-- 点击“检查更新”：v1.0 应显示“已是最新版本”；发布 v1.1 后应能下载、校验签名并打开系统安装器。
+- 点击“检查更新”：v1.1 应显示“已是最新版本”；发布 v1.2 后应能下载、校验签名并打开系统安装器。
 
-单点注入由服务启动时立即推送路线起点覆盖；连续移动由 `RoutePath` / `RoutePlayer` 单元测试覆盖。前台服务与真实 `LocationManager` 的交互属于设备相关行为，需按上述清单在真机确认。
+单点注入由服务启动时立即推送路线起点覆盖；连续移动由 `RoutePath` / `RoutePlayer` 单元测试覆盖。核心链路已在真机确认；其余项目按上述清单继续验收。
 
 ## 已知限制
 
