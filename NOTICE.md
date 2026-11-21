@@ -17,3 +17,19 @@ https://www.openstreetmap.org/copyright
 
 The reference ellipse routes are generated from those boundaries; they are
 not survey measurements and are marked "not field-calibrated" in the app.
+
+## osmdroid
+
+The optional online map is rendered with osmdroid:
+https://github.com/osmdroid/osmdroid
+
+osmdroid is licensed under the Apache License, Version 2.0.
+
+## OpenStreetMap tiles
+
+Online map tiles are loaded from the OpenStreetMap standard tile service
+(https://tile.openstreetmap.org/). Tile usage is subject to the
+OpenStreetMap tile usage policy:
+https://operations.osmfoundation.org/policies/tiles/
+
+Map data © OpenStreetMap contributors, ODbL 1.0.

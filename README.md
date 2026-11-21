@@ -17,7 +17,7 @@
 - **运动控制**：速度 1–12 km/h、顺/逆时针、循环次数（0 = 无限）、定位更新间隔（200 ms–5 s）、暂停、继续、停止。
 - **后台运行**：前台服务（`location` 类型）+ 通知栏暂停/继续/停止 + 部分唤醒锁；停止或服务销毁时立即移除测试提供器。
 - **稳定性**：启动前校验 Mock Location 授权、围栏与路线；阻止重复启动；异常统一回传 UI；Android 14 定位前台服务权限处理。
-- **界面**：Jetpack Compose + Material 3，默认深色、全中文；离线示意地图（无底图、无网络请求）显示围栏、路线、起点与当前位置。
+- **界面**：Jetpack Compose + Material 3，默认深色、全中文；路线预览可在 **「离线示意」/「在线地图」** 间切换。在线模式使用 osmdroid + OpenStreetMap 栅格瓦片（可缓存），只有主动切换时才联网；离线模式完全不联网。
 - **隐私**：核心功能不联网；只有手动检查更新时访问 GitHub Releases。无统计/广告 SDK；场地与设置仅存入本机 SharedPreferences。
 
 ## 构建
@@ -43,6 +43,8 @@ gradlew.bat lintDebug
 
 `local.properties` 中的 `sdk.dir` 为构建机路径（`D:\Android\Sdk`），导入 Android Studio 后会自动改写。
 
+关键依赖：地图使用 **osmdroid 6.1.20**（Apache-2.0）；在线底图瓦片来自 OpenStreetMap。
+
 ### 构建产物
 
 ```
@@ -50,15 +52,15 @@ app/build/outputs/apk/debug/app-debug.apk
 ```
 
 - 构建时间：2026-11-21
-- 版本：1.1（versionCode 2）
-- 大小：25,611,551 字节
-- SHA-256：`DACE1716AA263B2E977D82126521C337E05361BF2478843EEDFBD1CAC67E71DB`
+- 版本：1.2（versionCode 3）
+- 大小：26,110,815 字节
+- SHA-256：`EA979DD46A3165DC4AF2F0C3B497A0D1FE5CC119CACFE78F965FD2F8489B9B96`
 - 签名：Android Debug 证书（仅用于测试安装，不用于上架）
 
 已发布的安装包见 GitHub Releases：
 https://github.com/breakzero39-arch/CampusMockGps/releases
 
-`dist/CampusMockGps-1.1-debug.apk` 是本地副本，`dist/` 不纳入仓库；仓库通过 Release 资产分发 APK。
+`dist/CampusMockGps-1.2-debug.apk` 是本地副本，`dist/` 不纳入仓库；仓库通过 Release 资产分发 APK。
 
 ## 安装与授权（OPPO Find X8 / ColorOS）
 
@@ -68,7 +70,7 @@ https://github.com/breakzero39-arch/CampusMockGps/releases
 3. 打开 **设置 → 系统设置 → 开发者选项**，滚动到页面底部的 **「位置信息」** 分组 → **选择模拟位置信息应用** → **校园模拟定位**。
    ColorOS 的入口不在「调试」分组，而在页面底部的「位置信息」；部分版本名称略有差异。
 
-   - **列表里没有本应用**：确认安装的是 **v1.1 或更高**。v1.0 没有在 Manifest 中声明 `ACCESS_MOCK_LOCATION`，不会出现在该列表里；安装 v1.1 后退出开发者选项再重新进入。
+   - **列表里没有本应用**：确认安装的是 **v1.1 或更高**。v1.0 没有在 Manifest 中声明 `ACCESS_MOCK_LOCATION`，不会出现在该列表里；安装后退出开发者选项再重新进入。最新 v1.2 还包含在线地图。
    - 在 Android 17 / ColorOS 上，`adb shell appops set com.campusmock android:mock_location allow` 会被系统拒绝（shell 缺少 `MANAGE_APP_OPS_MODES`），**不能**作为替代方案；请使用系统选择器。
 
 4. 打开本应用，按提示授予定位权限与通知权限。Android 14+ 运行 `location` 类型前台服务必须持有定位权限。
@@ -81,6 +83,7 @@ https://github.com/breakzero39-arch/CampusMockGps/releases
 
 - **场地**：下拉选择三个预设之一。标记“待现场校准”表示坐标来自 OSM 边界数据，尚未实地核对。
 - **离线路线预览**：绿色为围栏，蓝色为路线，粉色为起点，橙色为当前位置；比例尺按真实米制计算。
+- **在线地图**：在「路线预览」卡片切换到「在线地图」即可看到 OpenStreetMap 街道底图，支持双指缩放和拖动。瓦片缓存在应用私有目录，已浏览过的区域断网也能显示；只有切到在线模式时才会请求瓦片。在线底图 © OpenStreetMap contributors。
 - **绘制路线**：在示意图上依次点击添加顶点（至少 3 个），首尾自动闭合；保存前会检查是否全部位于围栏内。
 - **编辑围栏**：逐点编辑纬度/经度，可增删顶点、恢复 OSM 预设；在实地核对后勾选“已现场校准”。
 - **生成椭圆**：填写中心经纬度、长/短半轴与长轴方位角；生成后立即执行围栏校验。
@@ -106,13 +109,13 @@ https://github.com/breakzero39-arch/CampusMockGps/releases
 
 - 更新包必须与已安装应用使用**同一签名**。本项目默认使用 Debug 签名，换一台电脑重新构建会生成不同的 Debug 密钥，更新包会被拒绝。正式分发请配置固定的 release keystore。
 - 安装更新会结束当前应用进程，正在运行的模拟会停止。
-- 发布新版本：修改 `versionCode` / `versionName` → `gradlew.bat assembleDebug` → 在 GitHub 创建新的 tag（如 `v1.2`）并上传 `app-debug.apk` 资产。也可以使用：
+- 发布新版本：修改 `versionCode` / `versionName` → `gradlew.bat assembleDebug` → 在 GitHub 创建新的 tag（如 `v1.3`）并上传 `app-debug.apk` 资产。也可以使用：
 
   ```
-  gh release create v1.2 app/build/outputs/apk/debug/app-debug.apk --title "v1.2" --notes "更新说明"
+  gh release create v1.3 app/build/outputs/apk/debug/app-debug.apk --title "v1.3" --notes "更新说明"
   ```
 
-- 当前 Release 为 `v1.1`。v1.0 缺少 `ACCESS_MOCK_LOCATION`，不会出现在模拟位置应用列表里；v1.0 用户可通过应用内更新升级到 v1.1 后正常使用。
+- 当前 Release 为 `v1.2`。v1.0 缺少 `ACCESS_MOCK_LOCATION`，不会出现在模拟位置应用列表里；v1.0 用户可通过应用内更新升级到 v1.2 后正常使用。v1.1 用户可直接更新到 v1.2 获得在线地图。
 
 ## 预设场地与数据来源
 
@@ -154,6 +157,7 @@ app/src/main/java/com/campusmock/
     ├── MainViewModel.kt            MVVM 状态与业务编排
     ├── MainScreen.kt               Material 3 主界面
     ├── MapCanvas.kt                离线示意地图、米制投影、点击绘制
+    ├── OsmMapView.kt               在线 OpenStreetMap 底图（osmdroid）与叠加层
     ├── Dialogs.kt                  围栏编辑、椭圆生成、绘制路线
     └── Theme.kt                    深色主题
 ```
@@ -205,8 +209,9 @@ gradlew.bat testDebugUnitTest
   - `identity=com.campusmock`
   - 速度 `1.6667 m/s`（6 km/h）、方向约 `214.96°`、精度 5 m、高度 20 m
 - 界面状态依次为“运行中 → 已暂停 → 运行中 → 未启动”，计时和距离正确更新；停止后前台服务消失，`gps provider [mock]` 被移除。
-- 应用内“检查更新”访问 GitHub Releases 成功，显示“已是最新版本 v1.1”。
-- 应用内更新完整链路：在 v1.0 上检查到 v1.1 → 下载 24.4 MB → 包名/签名/版本校验通过 → 打开系统安装器 → 成功升级到 v1.1。首次安装需允许本应用“安装未知应用”。v1.0 未声明 `ACCESS_MOCK_LOCATION`，升级到 v1.1 后需在开发者选项中选择一次模拟位置应用。
+- 应用内“检查更新”访问 GitHub Releases 成功，显示“已是最新版本 v1.2”。
+- 应用内更新完整链路：在 v1.0 上检查到 v1.1 → 下载 24.4 MB → 包名/签名/版本校验通过 → 打开系统安装器 → 成功升级到 v1.1。首次安装需允许本应用“安装未知应用”。v1.0 未声明 `ACCESS_MOCK_LOCATION`，升级后需在开发者选项中选择一次模拟位置应用。
+- 在线地图：OSM 瓦片正常加载；绿色围栏、蓝色路线、粉色起点、橙色当前位置均正确叠加；运行中橙色位置点随模拟移动；拖动地图正常。运行截图可见 OpenStreetMap 的“桂园操场”标注。
 
 尚未在真机覆盖：锁屏 5 分钟持续注入、1/12 km/h 全速段、顺/逆时针与有限圈数、围栏越界启动拦截、定位权限拒绝路径。
 
@@ -237,7 +242,7 @@ gradlew.bat lintDebug
 - 把围栏改小到路线越界，确认无法启动并显示越界坐标；
 - 在开发者选项中取消本应用的模拟位置授权，确认启动时给出明确错误且不创建提供器；
 - 在 Android 14+ 上拒绝定位权限，确认启动被拒绝并提示原因；
-- 点击“检查更新”：v1.1 应显示“已是最新版本”；发布 v1.2 后应能下载、校验签名并打开系统安装器。
+- 点击“检查更新”：v1.2 应显示“已是最新版本”；发布 v1.3 后应能下载、校验签名并打开系统安装器。
 
 单点注入由服务启动时立即推送路线起点覆盖；连续移动由 `RoutePath` / `RoutePlayer` 单元测试覆盖。核心链路已在真机确认；其余项目按上述清单继续验收。
 
@@ -248,7 +253,8 @@ gradlew.bat lintDebug
 - **仅注入 GPS 测试提供器**：未创建 `network` 测试提供器。Google Play Services 融合定位在部分机型/版本上可能仍使用真实定位；模拟定位 App 被选中时通常可收到 mock 位置，但不作保证。
 - **系统/OEM 后台限制**：ColorOS 的省电策略、自启动管理可能终止后台服务；应用已提供前台服务与唤醒锁，但无法覆盖所有厂商策略。
 - **唤醒锁最长 6 小时**：超时后模拟继续运行但 CPU 可能休眠；重新开始会话会重新获取。
-- **离线示意地图无底图**：不显示卫星/街道底图，只有围栏、路线与比例尺；这是为了保证完全离线且不依赖 Google Maps。
+- **在线地图依赖网络与 OSM 瓦片服务**：切到“在线地图”时会访问 `tile.openstreetmap.org`，受 OSM 瓦片使用政策约束；网络受限或被阻断时底图可能空白，但围栏、路线、模拟不受影响。瓦片缓存在应用私有目录，已浏览区域可离线查看。默认的“离线示意”完全不联网。
+- **在线底图不是卫星影像**：OSM 标准底图是街道/地形示意，用于核对场地位置；预设坐标仍标记为“待现场校准”。
 - **仅支持闭合路线**：导入的 GPX/GeoJSON 必须首尾相接（15 m 内视为闭合，加载时会去掉重复末点）；开放轨迹会被拒绝。
 - **Android 14+ 需要定位权限**：这是前台 `location` 服务的系统要求，应用本身并不读取真实位置。
 - **应用内更新依赖 GitHub**：更新检查与 APK 下载需要能访问 `api.github.com` 和 `github.com`；网络受限时会失败。更新包必须与已安装应用同签名，Debug 签名换机/换电脑后会被校验拒绝；安装时还需允许“安装未知应用”。
@@ -256,7 +262,8 @@ gradlew.bat lintDebug
 
 ## 隐私
 
-- `INTERNET` 权限仅用于用户主动点击“检查更新”时访问 GitHub Releases 和下载 APK；模拟、围栏、路线、设置均不联网，也没有后台轮询。
+- `INTERNET` 权限用于：用户主动点击“检查更新”时访问 GitHub Releases，以及用户切到“在线地图”时请求 OpenStreetMap 瓦片。模拟、围栏、路线、设置本身不联网，也没有后台轮询。
+- 在线地图只会把当前查看区域的瓦片坐标请求发送给 OSM 瓦片服务器（服务器会看到请求 IP）；不会发送模拟位置、设备标识、账号或使用数据。瓦片缓存保存在本机。
 - 检查更新只发送普通 HTTPS GET 请求，不发送位置、设备标识、账号或使用数据；GitHub 作为服务方会看到请求 IP。
 - 无广告、统计、崩溃上报、账号或云端功能。
 - 场地、围栏、路线与设置仅保存在本机 `SharedPreferences`。

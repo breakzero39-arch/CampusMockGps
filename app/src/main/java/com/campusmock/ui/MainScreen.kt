@@ -53,6 +53,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -88,6 +89,7 @@ fun MainScreen(vm: MainViewModel) {
     var showFenceEditor by remember { mutableStateOf(false) }
     var showOvalEditor by remember { mutableStateOf(false) }
     var showRouteDraw by remember { mutableStateOf(false) }
+    var onlineMap by rememberSaveable { mutableStateOf(false) }
     var importAsFence by remember { mutableStateOf(false) }
     var importMenuOpen by remember { mutableStateOf(false) }
     var exportMenuOpen by remember { mutableStateOf(false) }
@@ -400,20 +402,59 @@ fun MainScreen(vm: MainViewModel) {
                 }
             }
 
-            SectionCard(title = "离线路线预览") {
-                SiteMapCanvas(
-                    site = site,
-                    position = engine.position ?: site.route.firstOrNull(),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(240.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                )
-                Text(
-                    "无底图示意 · 围栏数据 © OpenStreetMap contributors（ODbL 1.0）",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+            SectionCard(title = "路线预览") {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = !onlineMap,
+                        onClick = { onlineMap = false },
+                        label = { Text("离线示意") }
+                    )
+                    FilterChip(
+                        selected = onlineMap,
+                        onClick = { onlineMap = true },
+                        label = { Text("在线地图") }
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        if (onlineMap) "OSM" else "内置",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                if (onlineMap) {
+                    OsmMapView(
+                        site = site,
+                        position = engine.position ?: site.route.firstOrNull(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(280.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                    )
+                    Text(
+                        "在线底图 © OpenStreetMap contributors · 双指缩放，拖动查看。" +
+                            "瓦片会缓存到本机；只有切到“在线地图”时才会向 OSM 请求当前区域的瓦片。",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    SiteMapCanvas(
+                        site = site,
+                        position = engine.position ?: site.route.firstOrNull(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(240.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                    )
+                    Text(
+                        "无底图示意（完全离线）· 围栏数据 © OpenStreetMap contributors（ODbL 1.0）",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
 
             SectionCard(title = "移动参数") {
