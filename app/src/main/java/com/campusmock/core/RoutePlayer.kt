@@ -49,23 +49,28 @@ class RunClock {
     private var accumulatedMs: Long = 0L
     private var startedAt: Long? = null
 
-    val running: Boolean get() = startedAt != null
+    val running: Boolean
+        @Synchronized get() = startedAt != null
 
+    @Synchronized
     fun start(nowMs: Long) {
         if (startedAt == null) startedAt = nowMs
     }
 
+    @Synchronized
     fun pause(nowMs: Long) {
         val started = startedAt ?: return
         accumulatedMs += (nowMs - started).coerceAtLeast(0L)
         startedAt = null
     }
 
+    @Synchronized
     fun reset() {
         accumulatedMs = 0L
         startedAt = null
     }
 
+    @Synchronized
     fun elapsedMs(nowMs: Long): Long =
         accumulatedMs + (startedAt?.let { (nowMs - it).coerceAtLeast(0L) } ?: 0L)
 }

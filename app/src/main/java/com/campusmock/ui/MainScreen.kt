@@ -250,6 +250,24 @@ fun MainScreen(vm: MainViewModel) {
                             )
                         )
                     }.onFailure { vm.showError("无法打开应用设置") }
+                },
+                onOpenBatterySettings = {
+                    val packageUri = Uri.parse("package:${context.packageName}")
+                    val requested = runCatching {
+                        context.startActivity(
+                            Intent(
+                                Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                packageUri
+                            )
+                        )
+                    }
+                    if (requested.isFailure) {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, packageUri)
+                            )
+                        }.onFailure { vm.showError("无法打开后台运行设置") }
+                    }
                 }
             )
 
@@ -757,7 +775,8 @@ fun MainScreen(vm: MainViewModel) {
 private fun PermissionCard(
     granted: Boolean,
     onOpenDeveloperOptions: () -> Unit,
-    onOpenAppSettings: () -> Unit
+    onOpenAppSettings: () -> Unit,
+    onOpenBatterySettings: () -> Unit
 ) {
     SectionCard {
         Row(
@@ -791,6 +810,9 @@ private fun PermissionCard(
             OutlinedButton(onClick = onOpenAppSettings, modifier = Modifier.weight(1f)) {
                 Text("应用设置")
             }
+        }
+        OutlinedButton(onClick = onOpenBatterySettings, modifier = Modifier.fillMaxWidth()) {
+            Text("后台运行设置")
         }
         Text(
             "ColorOS 等系统可能限制后台运行。若模拟在锁屏后停止，请在应用设置中允许后台运行并关闭电池优化。",

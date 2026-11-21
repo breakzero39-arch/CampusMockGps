@@ -12,7 +12,9 @@ import android.graphics.drawable.Icon
 import android.location.Criteria
 import android.location.Location
 import android.location.LocationManager
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import com.campusmock.MainActivity
@@ -50,6 +52,7 @@ class MockLocationService : Service() {
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val mainHandler = Handler(Looper.getMainLooper())
     private lateinit var locationManager: LocationManager
     private lateinit var notificationManager: NotificationManager
 
@@ -57,13 +60,30 @@ class MockLocationService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
     private var providerInstalled = false
 
+    @Volatile
     private var plan: SimPlan? = null
+
+    @Volatile
     private var path: RoutePath? = null
+
+    @Volatile
     private var player: RoutePlayer? = null
+
+    @Volatile
+    private var sessionActive = false
+
     private var clock = RunClock()
+
+    @Volatile
     private var lastTickMs = 0L
+
+    @Volatile
     private var paused = false
+
+    @Volatile
     private var speedMps = 0.0
+
+    @Volatile
     private var lastPosition: LatLng? = null
 
     override fun onCreate() {
@@ -150,6 +170,7 @@ class MockLocationService : Service() {
         clock.start(SystemClock.elapsedRealtime())
         lastTickMs = SystemClock.elapsedRealtime()
         paused = false
+        sessionActive = true
         acquireWakeLock()
 
         val first = routePath.pointAt(0.0)
@@ -164,7 +185,7 @@ class MockLocationService : Service() {
         val currentPlan = plan ?: return
         val interval = currentPlan.config.intervalMs.coerceIn(200L, 10_000L)
         tickJob?.cancel()
-        tickJob = scope.launch {
+        tickJob = scope.launch(Dispatchers.Default) {
             while (isActive) {
                 delay(interval)
                 val tickAt = SystemClock.elapsedRealtime()
@@ -177,6 +198,7 @@ class MockLocationService : Service() {
     }
 
     private fun tick(dtSeconds: Double) {
+        if (!sessionActive || paused) return
         val activePlayer = player ?: return
         val routePath = path ?: return
 
@@ -184,10 +206,13 @@ class MockLocationService : Service() {
         val point = routePath.pointAt(activePlayer.travelledM)
         lastPosition = point.position
         inject(point, speedMps)
+        if (!sessionActive) return
         publish()
 
         if (activePlayer.finished) {
-            stopSession("已完成 ${activePlayer.completedCycles} 圈，模拟已结束")
+            onMain {
+                stopSession("已完成 ${activePlayer.completedCycles} 圈，模拟已结束")
+            }
         }
     }
 
@@ -197,7 +222,7 @@ class MockLocationService : Service() {
         tickJob?.cancel()
         tickJob = null
         val now = SystemClock.elapsedRealtime()
-        if (clock.running) clock.pause(now)
+        clock.pause(now)
         lastTickMs = now
         releaseWakeLock()
         plan?.let { updateNotification("已暂停 · ${it.siteName}") }
@@ -217,8 +242,9 @@ class MockLocationService : Service() {
     }
 
     private fun stopSession(message: String?) {
+        sessionActive = false
         val now = SystemClock.elapsedRealtime()
-        if (clock.running) clock.pause(now)
+        clock.pause(now)
         tickJob?.cancel()
         tickJob = null
         releaseProvider()
@@ -244,6 +270,7 @@ class MockLocationService : Service() {
     }
 
     private fun failAndStop(message: String) {
+        sessionActive = false
         tickJob?.cancel()
         tickJob = null
         releaseProvider()
@@ -254,6 +281,15 @@ class MockLocationService : Service() {
         player = null
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
+    }
+
+    /** Runs a service/notification operation on the main thread regardless of the caller. */
+    private fun onMain(block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            block()
+        } else {
+            mainHandler.post(block)
+        }
     }
 
     private fun publish() {
@@ -326,7 +362,7 @@ class MockLocationService : Service() {
         try {
             locationManager.setTestProviderLocation(PROVIDER, location)
         } catch (t: Throwable) {
-            failAndStop("写入模拟位置失败：${t.message ?: t.javaClass.simpleName}")
+            onMain { failAndStop("写入模拟位置失败：${t.message ?: t.javaClass.simpleName}") }
         }
     }
 
