@@ -1,0 +1,258 @@
+# 校园模拟定位（CampusMockGps）
+
+面向 Android 定位功能开发测试的轻量 GPS 模拟工具。使用 Android 官方 Mock Location API，无需 Root、Magisk、LSPosed 或修改系统分区。核心功能完全离线，无广告、无会员、无登录、无用户追踪；仅在你手动点击“检查更新”时访问 GitHub Releases。
+
+> 本项目仅用于定位功能的开发与测试。模拟位置始终带有 Android 系统的 mock 标记，本工具不隐藏该标记、不修改设备完整性状态，也不用于绕过第三方应用的反作弊或位置真实性验证。
+
+## 已实现功能
+
+- **三个武汉大学场地预设**：桂园操场、信息学部竹园田径场、医学部杏林田径场。边界坐标来自 OpenStreetMap 实地测绘数据（不是根据截图臆造），并附带自动拟合的参考闭合路线。
+- **地理围栏**：多边形围栏，射线法 Point-in-Polygon 检测；开始前按 1 米间距逐点校验整条路线，越界则禁止启动并给出越界坐标。
+- **路线系统**：
+  - 在场地图上点击绘制闭合路线；
+  - 输入中心、长/短半轴和方位角生成椭圆路线（本地米制平面采样，再换算 GPS，避免经纬度直接画椭圆造成的距离失真）；
+  - 导入/导出 GPX 与 GeoJSON（GeoJSON 可携带围栏 + 路线）；
+  - 手动编辑围栏顶点、标记“已现场校准”、一键恢复 OSM 预设。
+- **模拟引擎**：官方 `addTestProvider` / `setTestProviderEnabled` / `setTestProviderLocation` / `removeTestProvider`；写入高度、速度、方向、精度、系统时间和 `elapsedRealtimeNanos`。
+- **运动控制**：速度 1–12 km/h、顺/逆时针、循环次数（0 = 无限）、定位更新间隔（200 ms–5 s）、暂停、继续、停止。
+- **后台运行**：前台服务（`location` 类型）+ 通知栏暂停/继续/停止 + 部分唤醒锁；停止或服务销毁时立即移除测试提供器。
+- **稳定性**：启动前校验 Mock Location 授权、围栏与路线；阻止重复启动；异常统一回传 UI；Android 14 定位前台服务权限处理。
+- **界面**：Jetpack Compose + Material 3，默认深色、全中文；离线示意地图（无底图、无网络请求）显示围栏、路线、起点与当前位置。
+- **隐私**：核心功能不联网；只有手动检查更新时访问 GitHub Releases。无统计/广告 SDK；场地与设置仅存入本机 SharedPreferences。
+
+## 构建
+
+已验证的构建环境：
+
+| 工具 | 版本 |
+|---|---|
+| JDK | 21.0.8 |
+| Gradle | 8.11.1（项目内含 wrapper） |
+| Android Gradle Plugin | 8.7.3 |
+| Kotlin | 2.0.21 |
+| Compose BOM | 2024.12.01 |
+| compileSdk / targetSdk | 35 |
+| minSdk | 29（Android 10） |
+
+```bash
+# Windows
+gradlew.bat assembleDebug
+gradlew.bat testDebugUnitTest
+gradlew.bat lintDebug
+```
+
+`local.properties` 中的 `sdk.dir` 为构建机路径（`D:\Android\Sdk`），导入 Android Studio 后会自动改写。
+
+### 构建产物
+
+```
+app/build/outputs/apk/debug/app-debug.apk
+```
+
+- 构建时间：2026-11-21
+- 大小：31,290,823 字节
+- SHA-256：`9112407555BCECA68B73D104624DB3892BAF97220F6AE4A15C98DD9F226B57C7`
+- 签名：Android Debug 证书（仅用于测试安装，不用于上架）
+
+已发布的安装包见 GitHub Releases：
+https://github.com/breakzero39-arch/CampusMockGps/releases
+
+`dist/CampusMockGps-1.0-debug.apk` 是本地副本，`dist/` 不纳入仓库；仓库通过 Release 资产分发 APK。
+
+## 安装与授权（OPPO Find X8 / ColorOS）
+
+1. 将 `app-debug.apk` 传到手机并安装；如系统提示，允许“安装未知应用”。
+   也可用 adb：`adb install -r app-debug.apk`。
+2. 打开系统 **设置 → 关于本机 → 版本信息**，连续点按“版本号”7 次，启用开发者选项。
+3. 打开 **设置 → 系统设置 → 开发者选项 → 选择模拟位置信息应用**，选择 **校园模拟定位**。
+   （ColorOS 各版本菜单名可能略有差异，核心是“选择模拟位置信息应用”。）
+
+   **如果 ColorOS 开发者选项里根本没有这一项**，可以开启 USB 调试后用 adb 直接授予系统 app-op（无需 Root）：
+
+   ```
+   adb shell appops set com.campusmock android:mock_location allow
+   adb shell appops get com.campusmock android:mock_location
+   ```
+
+   第二条应显示 `android:mock_location: allow`。该 app-op 就是系统“选择模拟位置信息应用”底层写入的权限，效果相同。
+
+4. 打开本应用，按提示授予定位权限与通知权限。Android 14+ 运行 `location` 类型前台服务必须持有定位权限。
+5. 建议在 **应用设置 → 耗电管理** 中允许后台运行，并关闭电池优化；ColorOS 还需要允许“自启动”，否则锁屏后可能被系统清理。
+6. 返回应用，选择场地、设置速度/方向/圈数/间隔，点击“开始模拟”。
+
+停止模拟后，应用会立即调用 `removeTestProvider("gps")`，不会留下测试提供器。
+
+## 使用说明
+
+- **场地**：下拉选择三个预设之一。标记“待现场校准”表示坐标来自 OSM 边界数据，尚未实地核对。
+- **离线路线预览**：绿色为围栏，蓝色为路线，粉色为起点，橙色为当前位置；比例尺按真实米制计算。
+- **绘制路线**：在示意图上依次点击添加顶点（至少 3 个），首尾自动闭合；保存前会检查是否全部位于围栏内。
+- **编辑围栏**：逐点编辑纬度/经度，可增删顶点、恢复 OSM 预设；在实地核对后勾选“已现场校准”。
+- **生成椭圆**：填写中心经纬度、长/短半轴与长轴方位角；生成后立即执行围栏校验。
+- **导入/导出**：支持 GPX（轨迹）与 GeoJSON（LineString 路线、Polygon 围栏）；文件读写通过系统文件选择器完成，应用不申请存储权限。
+- **开始前检查**：Mock Location 授权、前台服务权限、路线闭合、整条路线是否位于围栏内、路线与围栏的最小距离。任一项不满足都会拒绝启动并显示原因。
+- **运行中**：通知栏提供“暂停/继续”和“停止”；地图、坐标、距离、圈数和运行时间实时刷新。达到设定圈数后自动停止并释放提供器。
+
+## 应用内更新
+
+入口：主界面 **关于与更新 → 检查更新**。
+
+流程：
+
+1. 手动点击后请求 `https://api.github.com/repos/breakzero39-arch/CampusMockGps/releases/latest`。
+2. 比较 Release tag 与当前版本号（按数字逐段比较，`1.10 > 1.9`）。
+3. 发现新版本后下载 Release 中的 `.apk` 资产到应用缓存目录。
+4. **安装前校验**：包名必须为 `com.campusmock`、签名必须与已安装应用一致、版本必须比当前新。
+5. 通过 `FileProvider` 把 APK 交给系统安装器；首次使用需允许本应用“安装未知应用”。
+
+隐私：只有点击按钮时才联网，无后台轮询；请求只发往 GitHub，不上传位置、设备标识或使用数据。GitHub 作为服务方会看到请求 IP。
+
+注意：
+
+- 更新包必须与已安装应用使用**同一签名**。本项目默认使用 Debug 签名，换一台电脑重新构建会生成不同的 Debug 密钥，更新包会被拒绝。正式分发请配置固定的 release keystore。
+- 安装更新会结束当前应用进程，正在运行的模拟会停止。
+- 发布新版本：修改 `versionCode` / `versionName` → `gradlew.bat assembleDebug` → 在 GitHub 创建新的 tag（如 `v1.1`）并上传 `app-debug.apk` 资产。也可以使用：
+
+  ```
+  gh release create v1.1 app/build/outputs/apk/debug/app-debug.apk --title "v1.1" --notes "更新说明"
+  ```
+
+- 当前 Release 为 `v1.0`，因此安装 v1.0 后检查更新会显示“已是最新版本”。发布 v1.1 后即可验证完整的下载/安装流程。
+
+## 预设场地与数据来源
+
+所有场地边界来自 OpenStreetMap 边界多边形，通过 OSM API 于 **2026-11-21** 获取，未使用截图推测坐标。
+
+| 场地 | OSM way | 围栏顶点 | 参考椭圆路线 | 路线全长 | 最小围栏余量 | 状态 |
+|---|---|---|---|---|---|---|
+| 武汉大学桂园操场 | [way/737191905](https://www.openstreetmap.org/way/737191905) | 41 | 98.4 m × 49.2 m，方位 0° | ≈ 476 m | ≈ 2.8 m | 待现场校准 |
+| 武汉大学信息学部竹园田径场 | [way/1382683958](https://www.openstreetmap.org/way/1382683958) | 15 | 88.1 m × 40.0 m，方位 0° | ≈ 416 m | ≈ 2.7 m | 待现场校准 |
+| 武汉大学医学部杏林田径场 | [way/1382721845](https://www.openstreetmap.org/way/1382721845) | 11 | 89.3 m × 44.7 m，方位 90° | ≈ 432 m | ≈ 2.8 m | 待现场校准 |
+
+说明：
+
+- 围栏是 OSM 标注的体育场地边界（部分含围栏/看台范围），**不是**逐条跑道分道线的测量结果。
+- 参考路线是在围栏内按最大内切椭圆拟合的闭合环线（本地米制采样 180 点），已通过应用内 1 米采样围栏校验；它不是标准 400 m 跑道的精确分道线。
+- 三个场地均标记为“待现场校准”。请在现场核对围栏与跑道位置后调整顶点并勾选“已现场校准”；应用不会把未经核对的坐标标成已校准。
+
+数据许可：场地边界数据 © OpenStreetMap contributors，依据 [Open Database License (ODbL) 1.0](https://www.openstreetmap.org/copyright) 使用。详见 `NOTICE.md`。
+
+## 工程结构
+
+```
+app/src/main/java/com/campusmock/
+├── MainActivity.kt                 单 Activity + Compose
+├── core/
+│   ├── Geo.kt                      LatLng、Haversine、方位角、米制偏移、PiP、椭圆采样、RoutePath、围栏校验
+│   ├── RoutePlayer.kt              圈数/距离状态机、暂停计时器（纯 Kotlin，可单测）
+│   ├── Presets.kt                  三个场地的 OSM 围栏与椭圆参数
+│   └── RouteFiles.kt               GPX / GeoJSON 导入导出
+├── data/SiteStore.kt               SharedPreferences + kotlinx.serialization 本地存储
+├── update/
+│   ├── UpdateLogic.kt              Release JSON 解析、数字版本比较（纯 Kotlin）
+│   └── UpdateChecker.kt            GitHub 请求、APK 下载、签名/包名/版本校验、安装
+├── service/
+│   ├── Engine.kt                   UI ↔ 服务共享状态（StateFlow）
+│   ├── MockPermission.kt           AppOps 检查模拟位置授权
+│   └── MockLocationService.kt      前台服务、测试提供器、通知、唤醒锁
+└── ui/
+    ├── MainViewModel.kt            MVVM 状态与业务编排
+    ├── MainScreen.kt               Material 3 主界面
+    ├── MapCanvas.kt                离线示意地图、米制投影、点击绘制
+    ├── Dialogs.kt                  围栏编辑、椭圆生成、绘制路线
+    └── Theme.kt                    深色主题
+```
+
+核心算法：
+
+- `Geo.distance`：Haversine，地球半径 6 371 008.8 m。
+- `Geo.offset`：以当地纬度余弦修正经度方向，短距离米制偏移误差可忽略。
+- `Geo.ellipsePoints`：先在局部 ENU 平面采样椭圆，再转换为经纬度。
+- `RoutePath`：按真实球面距离建立累计弧长，`pointAt(distance)` 做线性插值与方向计算。
+- `RouteValidator.check`：沿闭合路线每 1 m 采样，逐点 Point-in-Polygon，并计算到围栏边界的最近距离。
+- `RoutePlayer`：按实际经过时间推进距离，支持有限/无限圈数；暂停时服务停止计时并取消 tick。
+
+模拟定位相关：
+
+- 仅使用 `LocationManager` 测试提供器 API，提供器名 `gps`。
+- 注入前检查 `AppOpsManager.OPSTR_MOCK_LOCATION`；启动时若系统拒绝，服务捕获异常并回到 UI。
+- 每个 `Location` 设置经纬度、高度 20 m、精度 5 m、速度、方向、方向/速度/垂直精度、`time` 与 `elapsedRealtimeNanos`。
+- 不调用任何隐藏 API，不修改 `Location.isMock()`，不触及设备完整性/OEM 检测。
+
+## 测试
+
+### JVM 单元测试（已运行）
+
+```bash
+gradlew.bat testDebugUnitTest
+```
+
+结果（2026-11-21）：**39 个测试全部通过，0 失败**。
+
+| 测试类 | 覆盖内容 |
+|---|---|
+| `GeoTest` | Haversine 距离、米制偏移、方位角、Point-in-Polygon、椭圆半轴与周长、环归一化、质心 |
+| `RoutePathTest` | 闭合路线弧长、插值、方向、距离回绕、有限/无限圈数、零速度、暂停计时与恢复 |
+| `RouteValidationTest` | 路线在围栏内/越界、最小余量、顶点不足、导入闭合判定、三个预设路线全部通过校验 |
+| `RouteFilesTest` | GPX 往返、属性顺序/引号、空轨迹、GeoJSON 往返、FeatureCollection 解析、导入后围栏校验 |
+| `PresetsTest` | 三个场地、唯一 ID、路线点数、路线长度范围、经纬度范围、预设副本隔离 |
+| `UpdateLogicTest` | GitHub Release JSON 解析、APK 资产筛选、无效 JSON、数字版本比较 |
+
+### 设备/仪器测试（已编译，未运行）
+
+`app/src/androidTest/java/com/campusmock/MockLocationServiceTest.kt` 覆盖前台服务启动 → 单点注入 → 暂停 → 继续 → 停止并释放提供器的完整生命周期。
+
+当前环境没有连接 Android 设备，也没有可用的硬件加速模拟器，因此**该测试未实际执行**。在真机上运行前需要：
+
+1. 在开发者选项中将本应用选为模拟位置应用；
+2. 先手动打开一次应用（Android 12+ 限制后台启动前台服务）；
+3. 执行 `gradlew.bat connectedDebugAndroidTest`。
+
+### 静态检查
+
+```bash
+gradlew.bat lintDebug
+```
+
+结果：通过（无 Error；仅有依赖版本可更新、`addTestProvider` 过时 API 等警告）。
+
+### 建议的真机手工验收
+
+- 三个场地逐一启动，确认通知栏出现进度、地图位置移动；
+- 分别测试 1 km/h 与 12 km/h、顺/逆时针、有限圈数；
+- 暂停 1 分钟后继续，确认距离与时间没有跳变；
+- 锁屏 5 分钟，确认仍持续注入（需关闭电池优化）；
+- 把围栏改小到路线越界，确认无法启动并显示越界坐标；
+- 在开发者选项中取消本应用的模拟位置授权，确认启动时给出明确错误且不创建提供器；
+- 在 Android 14+ 上拒绝定位权限，确认启动被拒绝并提示原因；
+- 停止后确认系统设置中不再有本应用留下的测试提供器，通知消失；
+- 点击“检查更新”：v1.0 应显示“已是最新版本”；发布 v1.1 后应能下载、校验签名并打开系统安装器。
+
+单点注入由服务启动时立即推送路线起点覆盖；连续移动由 `RoutePath` / `RoutePlayer` 单元测试覆盖。前台服务与真实 `LocationManager` 的交互属于设备相关行为，需按上述清单在真机确认。
+
+## 已知限制
+
+- **预设坐标未实地校准**：围栏来自 OSM 边界，路线为拟合椭圆，不等同于跑道分道线；请现场调整后勾选“已现场校准”。
+- **不保证第三方应用接受模拟位置**：部分应用会读取 mock 标记、使用自有风控或忽略测试提供器；本工具不做任何隐藏或绕过。
+- **仅注入 GPS 测试提供器**：未创建 `network` 测试提供器。Google Play Services 融合定位在部分机型/版本上可能仍使用真实定位；模拟定位 App 被选中时通常可收到 mock 位置，但不作保证。
+- **系统/OEM 后台限制**：ColorOS 的省电策略、自启动管理可能终止后台服务；应用已提供前台服务与唤醒锁，但无法覆盖所有厂商策略。
+- **唤醒锁最长 6 小时**：超时后模拟继续运行但 CPU 可能休眠；重新开始会话会重新获取。
+- **离线示意地图无底图**：不显示卫星/街道底图，只有围栏、路线与比例尺；这是为了保证完全离线且不依赖 Google Maps。
+- **仅支持闭合路线**：导入的 GPX/GeoJSON 必须首尾相接（15 m 内视为闭合，加载时会去掉重复末点）；开放轨迹会被拒绝。
+- **Android 14+ 需要定位权限**：这是前台 `location` 服务的系统要求，应用本身并不读取真实位置。
+- **应用内更新依赖 GitHub**：更新检查与 APK 下载需要能访问 `api.github.com` 和 `github.com`；网络受限时会失败。更新包必须与已安装应用同签名，Debug 签名换机/换电脑后会被校验拒绝；安装时还需允许“安装未知应用”。
+- **Debug 签名**：当前 APK 使用 Android Debug 证书，仅适合自用测试；正式分发请配置自己的 release 签名，并保证所有更新包使用同一密钥。
+
+## 隐私
+
+- `INTERNET` 权限仅用于用户主动点击“检查更新”时访问 GitHub Releases 和下载 APK；模拟、围栏、路线、设置均不联网，也没有后台轮询。
+- 检查更新只发送普通 HTTPS GET 请求，不发送位置、设备标识、账号或使用数据；GitHub 作为服务方会看到请求 IP。
+- 无广告、统计、崩溃上报、账号或云端功能。
+- 场地、围栏、路线与设置仅保存在本机 `SharedPreferences`。
+- `allowBackup=false`，并通过 `dataExtractionRules` 排除本应用数据的云备份/设备迁移。
+- 导入/导出文件由用户通过系统文件选择器主动选择。
+
+## 许可证
+
+- 本项目源代码采用 MIT License，见 `LICENSE`。
+- 场地边界数据 © OpenStreetMap contributors，依据 ODbL 1.0 使用，见 `NOTICE.md`。

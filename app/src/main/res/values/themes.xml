@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Framework Material theme so no extra dependency is required; Compose draws the UI. -->
+    <style name="Theme.CampusMock" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#FF0B0F14</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>
