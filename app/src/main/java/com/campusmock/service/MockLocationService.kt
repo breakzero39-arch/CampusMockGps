@@ -12,9 +12,7 @@ import android.graphics.drawable.Icon
 import android.location.Criteria
 import android.location.Location
 import android.location.LocationManager
-import android.os.Handler
 import android.os.IBinder
-import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import com.campusmock.MainActivity
@@ -24,6 +22,7 @@ import com.campusmock.core.RoutePath
 import com.campusmock.core.RoutePlayer
 import com.campusmock.core.RoutePoint
 import com.campusmock.core.RunClock
+import com.campusmock.diagnostics.Diagnostics
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -34,8 +33,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
- * Foreground service that owns the Android test provider. It injects locations through the
- * official LocationManager test API only; it never touches location flags or integrity checks.
+ * Foreground service that owns the framework test providers and the Google fused mock session.
  */
 class MockLocationService : Service() {
 
@@ -47,43 +45,34 @@ class MockLocationService : Service() {
 
         private const val CHANNEL_ID = "mock_simulation"
         private const val NOTIFICATION_ID = 4301
-        private const val PROVIDER = LocationManager.GPS_PROVIDER
         private const val WAKE_LOCK_TAG = "CampusMockGps:simulation"
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val mainHandler = Handler(Looper.getMainLooper())
     private lateinit var locationManager: LocationManager
     private lateinit var notificationManager: NotificationManager
 
     private var tickJob: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
-    private var providerInstalled = false
+    private val installedProviders = linkedSetOf<String>()
+    private val enabledProviders = linkedSetOf<String>()
 
-    @Volatile
     private var plan: SimPlan? = null
 
-    @Volatile
     private var path: RoutePath? = null
 
-    @Volatile
     private var player: RoutePlayer? = null
 
-    @Volatile
     private var sessionActive = false
 
     private var clock = RunClock()
 
-    @Volatile
     private var lastTickMs = 0L
 
-    @Volatile
     private var paused = false
 
-    @Volatile
     private var speedMps = 0.0
 
-    @Volatile
     private var lastPosition: LatLng? = null
 
     override fun onCreate() {
@@ -91,6 +80,7 @@ class MockLocationService : Service() {
         locationManager = getSystemService(LocationManager::class.java)
         notificationManager = getSystemService(NotificationManager::class.java)
         createChannel()
+        Diagnostics.log("I", "service created")
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -98,30 +88,38 @@ class MockLocationService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> {
+                Diagnostics.log("I", "action STOP")
                 stopSession(null)
                 return START_NOT_STICKY
             }
 
             ACTION_PAUSE -> {
+                Diagnostics.log("I", "action PAUSE")
                 pauseSimulation()
                 return START_NOT_STICKY
             }
 
             ACTION_RESUME -> {
+                Diagnostics.log("I", "action RESUME")
                 resumeSimulation()
                 return START_NOT_STICKY
             }
         }
 
         // Guard against a second start request while a session already exists.
-        if (plan != null) return START_NOT_STICKY
+        if (plan != null) {
+            Diagnostics.log("W", "duplicate ACTION_START ignored")
+            return START_NOT_STICKY
+        }
 
         val request = Engine.plan
         if (request == null) {
+            Diagnostics.log("E", "ACTION_START without a plan")
             Engine.reportError("没有可运行的模拟任务")
             stopSelf()
             return START_NOT_STICKY
         }
+        Diagnostics.log("I", "action START site=${request.siteName}")
 
         if (!startInForeground("正在准备模拟…")) return START_NOT_STICKY
 
@@ -130,7 +128,7 @@ class MockLocationService : Service() {
             return START_NOT_STICKY
         }
 
-        if (!installProvider()) return START_NOT_STICKY
+        if (!installProviders()) return START_NOT_STICKY
         beginSession(request)
         return START_NOT_STICKY
     }
@@ -138,7 +136,7 @@ class MockLocationService : Service() {
     override fun onDestroy() {
         tickJob?.cancel()
         tickJob = null
-        releaseProvider()
+        releaseProviders()
         releaseWakeLock()
         Engine.plan = null
         Engine.state.value = Engine.state.value.copy(
@@ -147,6 +145,8 @@ class MockLocationService : Service() {
             position = null,
             speedMps = 0.0
         )
+        Diagnostics.setService(false, false)
+        Diagnostics.log("I", "service destroyed")
         scope.cancel()
         super.onDestroy()
     }
@@ -171,11 +171,19 @@ class MockLocationService : Service() {
         lastTickMs = SystemClock.elapsedRealtime()
         paused = false
         sessionActive = true
+        Diagnostics.setService(true, false, request.config.intervalMs)
+        Diagnostics.log(
+            "I",
+            "session begin site=${request.siteName} route=${routePath.lengthM.toInt()}m " +
+                "speed=${request.config.speedKmh}km/h interval=${request.config.intervalMs}ms " +
+                "cycles=${request.config.cycles}"
+        )
         acquireWakeLock()
+        GoogleMockLocation.start(applicationContext)
 
         val first = routePath.pointAt(0.0)
         lastPosition = first.position
-        inject(first, speedMps)
+        if (!inject(first, speedMps)) return
         updateNotification("模拟中 · ${request.siteName}")
         publish()
         startTicking()
@@ -185,12 +193,16 @@ class MockLocationService : Service() {
         val currentPlan = plan ?: return
         val interval = currentPlan.config.intervalMs.coerceIn(200L, 10_000L)
         tickJob?.cancel()
-        tickJob = scope.launch(Dispatchers.Default) {
+        Diagnostics.log("I", "tick loop start interval=${interval}ms")
+        // Keep ticks and provider changes on the service thread so stop cannot race a write.
+        tickJob = scope.launch {
             while (isActive) {
                 delay(interval)
                 val tickAt = SystemClock.elapsedRealtime()
-                val dt = ((tickAt - lastTickMs).coerceAtLeast(0L)) / 1000.0
+                val gap = (tickAt - lastTickMs).coerceAtLeast(0L)
+                val dt = gap / 1000.0
                 lastTickMs = tickAt
+                Diagnostics.recordTick(gap, interval)
                 tick(dt)
                 if (plan == null) break
             }
@@ -205,14 +217,11 @@ class MockLocationService : Service() {
         activePlayer.advance(dtSeconds, speedMps)
         val point = routePath.pointAt(activePlayer.travelledM)
         lastPosition = point.position
-        inject(point, speedMps)
-        if (!sessionActive) return
+        if (!inject(point, speedMps)) return
         publish()
 
         if (activePlayer.finished) {
-            onMain {
-                stopSession("已完成 ${activePlayer.completedCycles} 圈，模拟已结束")
-            }
+            stopSession("已完成 ${activePlayer.completedCycles} 圈，模拟已结束")
         }
     }
 
@@ -225,6 +234,8 @@ class MockLocationService : Service() {
         clock.pause(now)
         lastTickMs = now
         releaseWakeLock()
+        Diagnostics.setService(true, true)
+        Diagnostics.log("I", "session paused")
         plan?.let { updateNotification("已暂停 · ${it.siteName}") }
         publish()
     }
@@ -236,6 +247,8 @@ class MockLocationService : Service() {
         lastTickMs = now
         clock.start(now)
         acquireWakeLock()
+        Diagnostics.setService(true, false)
+        Diagnostics.log("I", "session resumed")
         plan?.let { updateNotification("模拟中 · ${it.siteName}") }
         publish()
         startTicking()
@@ -247,7 +260,7 @@ class MockLocationService : Service() {
         clock.pause(now)
         tickJob?.cancel()
         tickJob = null
-        releaseProvider()
+        releaseProviders()
         releaseWakeLock()
 
         Engine.state.value = Engine.state.value.copy(
@@ -264,6 +277,8 @@ class MockLocationService : Service() {
         player = null
         paused = false
         lastPosition = null
+        Diagnostics.setService(false, false)
+        Diagnostics.log("I", "session stop message=${message ?: "-"}")
 
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -273,23 +288,16 @@ class MockLocationService : Service() {
         sessionActive = false
         tickJob?.cancel()
         tickJob = null
-        releaseProvider()
+        releaseProviders()
         releaseWakeLock()
         Engine.reportError(message)
         plan = null
         path = null
         player = null
+        Diagnostics.setService(false, false)
+        Diagnostics.log("E", "session fail: $message")
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
-    }
-
-    /** Runs a service/notification operation on the main thread regardless of the caller. */
-    private fun onMain(block: () -> Unit) {
-        if (Looper.myLooper() == Looper.getMainLooper()) {
-            block()
-        } else {
-            mainHandler.post(block)
-        }
     }
 
     private fun publish() {
@@ -311,42 +319,70 @@ class MockLocationService : Service() {
 
     // ---------------------------------------------------------------- test provider
 
+    private fun installProviders(): Boolean {
+        for (provider in frameworkMockProviders()) {
+            if (!installProvider(provider) && provider == LocationManager.GPS_PROVIDER) {
+                val error = Diagnostics.snapshot.value.providers[provider]?.lastError.orEmpty()
+                failAndStop("无法创建 GPS 模拟位置提供器：$error")
+                return false
+            }
+        }
+        return true
+    }
+
     @SuppressLint("WrongConstant")
-    private fun installProvider(): Boolean {
+    private fun installProvider(provider: String): Boolean {
         return try {
-            // A stale provider can survive a previous crash; clear it before adding.
-            runCatching { locationManager.removeTestProvider(PROVIDER) }
+            val isGps = provider == LocationManager.GPS_PROVIDER
+            val isNetwork = provider == LocationManager.NETWORK_PROVIDER
             @Suppress("DEPRECATION")
             locationManager.addTestProvider(
-                PROVIDER,
-                /* requiresNetwork = */ false,
-                /* requiresSatellite = */ true,
-                /* requiresCell = */ false,
+                provider,
+                /* requiresNetwork = */ isNetwork,
+                /* requiresSatellite = */ isGps,
+                /* requiresCell = */ isNetwork,
                 /* hasMonetaryCost = */ false,
                 /* supportsAltitude = */ true,
                 /* supportsSpeed = */ true,
                 /* supportsBearing = */ true,
                 Criteria.POWER_LOW,
-                Criteria.ACCURACY_FINE
+                if (isNetwork) Criteria.ACCURACY_COARSE else Criteria.ACCURACY_FINE
             )
-            locationManager.setTestProviderEnabled(PROVIDER, true)
-            providerInstalled = true
+            installedProviders += provider
+            locationManager.setTestProviderEnabled(provider, true)
+            enabledProviders += provider
+            Diagnostics.recordProvider(provider, true, true, "已启用")
             true
-        } catch (t: Throwable) {
-            failAndStop("无法创建模拟位置提供器：${t.message ?: t.javaClass.simpleName}")
+        } catch (error: RuntimeException) {
+            releaseProvider(provider, "启用失败", error)
             false
         }
     }
 
-    private fun releaseProvider() {
-        if (!providerInstalled) return
-        runCatching { locationManager.setTestProviderEnabled(PROVIDER, false) }
-        runCatching { locationManager.removeTestProvider(PROVIDER) }
-        providerInstalled = false
+    private fun releaseProviders() {
+        GoogleMockLocation.stop()
+        for (provider in installedProviders.toList().asReversed()) {
+            releaseProvider(provider)
+        }
     }
 
-    private fun inject(point: RoutePoint, speed: Double) {
-        val location = Location(PROVIDER).apply {
+    private fun releaseProvider(provider: String, event: String = "已移除", cause: Throwable? = null) {
+        val removalError = if (provider in installedProviders) {
+            runCatching { locationManager.removeTestProvider(provider) }
+                .onSuccess { installedProviders.remove(provider) }
+                .exceptionOrNull()
+        } else {
+            null
+        }
+        enabledProviders.remove(provider)
+        val error = listOfNotNull(cause?.message ?: cause?.javaClass?.simpleName,
+            removalError?.let { "移除失败：${it.message ?: it.javaClass.simpleName}" })
+            .takeIf { it.isNotEmpty() }?.joinToString(" · ")
+        Diagnostics.recordProvider(provider, provider in installedProviders, false, event, error)
+    }
+
+    private fun inject(point: RoutePoint, speed: Double): Boolean {
+        val location = Location(LocationManager.GPS_PROVIDER).apply {
             latitude = point.position.lat
             longitude = point.position.lon
             altitude = 20.0
@@ -359,11 +395,22 @@ class MockLocationService : Service() {
             speedAccuracyMetersPerSecond = 0.5f
             bearingAccuracyDegrees = 5f
         }
-        try {
-            locationManager.setTestProviderLocation(PROVIDER, location)
-        } catch (t: Throwable) {
-            onMain { failAndStop("写入模拟位置失败：${t.message ?: t.javaClass.simpleName}") }
+        for (provider in enabledProviders.toList()) {
+            val fix = Location(location).apply { this.provider = provider }
+            val startedNs = SystemClock.elapsedRealtimeNanos()
+            val error = runCatching { locationManager.setTestProviderLocation(provider, fix) }
+                .exceptionOrNull()
+            recordMockInjection(provider, fix, startedNs, error)
+            if (error != null) {
+                if (provider == LocationManager.GPS_PROVIDER) {
+                    failAndStop("写入 GPS 模拟位置失败：${error.message ?: error.javaClass.simpleName}")
+                    return false
+                }
+                releaseProvider(provider, "写入失败，已停用", error)
+            }
         }
+        GoogleMockLocation.offer(location)
+        return true
     }
 
     // ---------------------------------------------------------------- notification
@@ -389,10 +436,13 @@ class MockLocationService : Service() {
                 buildNotification(text),
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
             )
+            Diagnostics.log("I", "foreground service started type=location")
             true
         } catch (t: Throwable) {
+            val error = t.message ?: t.javaClass.simpleName
+            Diagnostics.log("E", "foreground service failed: $error")
             Engine.reportError(
-                "无法启动前台定位服务：${t.message ?: t.javaClass.simpleName}。" +
+                "无法启动前台定位服务：$error。" +
                     "Android 14 及以上需要授予定位权限"
             )
             stopSelf()

@@ -73,6 +73,7 @@ import com.campusmock.core.Geo
 import com.campusmock.core.LatLng
 import com.campusmock.core.RoutePath
 import com.campusmock.core.Site
+import com.campusmock.diagnostics.DiagnosticsActivity
 import com.campusmock.update.UpdateChecker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -626,6 +627,14 @@ fun MainScreen(vm: MainViewModel) {
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                OutlinedButton(
+                    onClick = {
+                        context.startActivity(Intent(context, DiagnosticsActivity::class.java))
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("定位诊断")
+                }
             }
 
             SectionCard(title = "关于与更新") {

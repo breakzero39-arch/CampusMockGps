@@ -42,6 +42,11 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".diagnostics.DiagnosticsActivity"
+            android:exported="false"
+            android:theme="@style/Theme.CampusMock" />
+
         <service
             android:name=".service.MockLocationService"
             android:exported="false"

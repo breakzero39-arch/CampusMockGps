@@ -1,6 +1,6 @@
 # 校园模拟定位（CampusMockGps）
 
-面向 Android 定位功能开发测试的轻量 GPS 模拟工具。使用 Android 官方 Mock Location API，无需 Root、Magisk、LSPosed 或修改系统分区。核心功能完全离线，无广告、无会员、无登录、无用户追踪；仅在你手动点击“检查更新”时访问 GitHub Releases。
+面向 Android 定位功能开发测试的轻量 GPS 模拟工具。使用 Android 官方 Mock Location API，无需 Root。路线播放、围栏和文件操作支持离线运行。在线地图和 GitHub 更新检查由用户主动开启。
 
 > 本项目仅用于定位功能的开发与测试。模拟位置始终带有 Android 系统的 mock 标记，本工具不隐藏该标记、不修改设备完整性状态，也不用于绕过第三方应用的反作弊或位置真实性验证。
 
@@ -13,7 +13,8 @@
   - 输入中心、长/短半轴和方位角生成椭圆路线（本地米制平面采样，再换算 GPS，避免经纬度直接画椭圆造成的距离失真）；
   - 导入/导出 GPX 与 GeoJSON（GeoJSON 可携带围栏 + 路线）；
   - 手动编辑围栏顶点、标记“已现场校准”、一键恢复 OSM 预设。
-- **模拟引擎**：官方 `addTestProvider` / `setTestProviderEnabled` / `setTestProviderLocation` / `removeTestProvider`；写入高度、速度、方向、精度、系统时间和 `elapsedRealtimeNanos`。
+- **模拟引擎**：将相同的路线坐标和时间写入 Android 的 GPS、Network 和系统融合定位（Android 12+）。设备安装了兼容的 Google Play 服务时，也会使用其融合定位模拟接口。
+- **定位诊断**：开始模拟后，在「关于与更新 → 定位诊断」查看各来源的写入结果、实时回调和模拟标记。复制诊断报告会包含页面显示的坐标。
 - **运动控制**：速度 1–12 km/h、顺/逆时针、循环次数（0 = 无限）、定位更新间隔（200 ms–5 s）、暂停、继续、停止。
 - **后台运行**：前台服务（`location` 类型）+ 通知栏暂停/继续/停止 + 部分唤醒锁；停止或服务销毁时立即移除测试提供器。
 - **稳定性**：启动前校验 Mock Location 授权、围栏与路线；阻止重复启动；异常统一回传 UI；Android 14 定位前台服务权限处理。
@@ -51,16 +52,13 @@ gradlew.bat lintDebug
 app/build/outputs/apk/debug/app-debug.apk
 ```
 
-- 构建时间：2026-11-21
-- 版本：1.3（versionCode 4）
-- 大小：26,127,239 字节
-- SHA-256：`F356652E635B515D5ED2CD942EA1E61A6060B1F28E857F2DC870DC654F872776`
+- 当前源码版本为 1.4（versionCode 5）。
 - 签名：Android Debug 证书（仅用于测试安装，不用于上架）
 
 已发布的安装包见 GitHub Releases：
 https://github.com/breakzero39-arch/CampusMockGps/releases
 
-`dist/CampusMockGps-1.3-debug.apk` 是本地副本，`dist/` 不纳入仓库；仓库通过 Release 资产分发 APK。
+`dist/` 保存本地 APK 副本。发行版安装包通过 GitHub Releases 分发。
 
 ## 安装与授权（OPPO Find X8 / ColorOS）
 
@@ -80,7 +78,7 @@ https://github.com/breakzero39-arch/CampusMockGps/releases
    实测 ColorOS 默认的“智能优化后台运行”会在切到后台约 6 秒后冻结本应用，导致 mock 位置停止更新；改为“完全允许后台行为”后，后台 20 秒以上仍持续注入。最近任务里也可以锁定本应用。应用首页的 **“后台运行设置”** 按钮可直接打开电池优化授权入口。
 6. 返回应用，选择场地、设置速度/方向/圈数/间隔，点击“开始模拟”。
 
-停止模拟后，应用会立即调用 `removeTestProvider("gps")`，不会留下测试提供器。
+停止模拟后，应用会移除会话使用的 Android 测试提供器，并退出 Google Play 融合定位的模拟模式。诊断页会显示恢复失败的来源。
 
 ### 后台保活（ColorOS 实测）
 
@@ -121,13 +119,13 @@ https://github.com/breakzero39-arch/CampusMockGps/releases
 
 - 更新包必须与已安装应用使用**同一签名**。本项目默认使用 Debug 签名，换一台电脑重新构建会生成不同的 Debug 密钥，更新包会被拒绝。正式分发请配置固定的 release keystore。
 - 安装更新会结束当前应用进程，正在运行的模拟会停止。
-- 发布新版本：修改 `versionCode` / `versionName` → `gradlew.bat assembleDebug` → 在 GitHub 创建新的 tag（如 `v1.3`）并上传 `app-debug.apk` 资产。也可以使用：
+- 发布新版本时，先修改 `versionCode` / `versionName` 并构建 APK，再在 GitHub 创建版本标签并上传安装包。也可以使用以下命令。
 
   ```
   gh release create v1.4 app/build/outputs/apk/debug/app-debug.apk --title "v1.4" --notes "更新说明"
   ```
 
-- 当前 Release 为 `v1.3`。v1.0 缺少 `ACCESS_MOCK_LOCATION`，不会出现在模拟位置应用列表里；v1.0 用户可通过应用内更新升级到 v1.3 后正常使用。v1.1/v1.2 用户可直接更新到 v1.3 获得后台保活修复与设置入口。
+- v1.0 缺少 `ACCESS_MOCK_LOCATION`，升级后需要在系统开发者选项选择本应用。v1.3 用户可以覆盖安装同签名的 v1.4。
 
 ## 预设场地与数据来源
 
@@ -185,7 +183,7 @@ app/src/main/java/com/campusmock/
 
 模拟定位相关：
 
-- 仅使用 `LocationManager` 测试提供器 API，提供器名 `gps`。
+- 通过公开的 `LocationManager` 测试提供器 API 写入 `gps`、`network` 和 Android 12 及以上的 `fused`。Google Play 融合定位使用 `FusedLocationProviderClient` 的模拟模式。
 - 注入前检查 `AppOpsManager.OPSTR_MOCK_LOCATION`；启动时若系统拒绝，服务捕获异常并回到 UI。
 - 每个 `Location` 设置经纬度、高度 20 m、精度 5 m、速度、方向、方向/速度/垂直精度、`time` 与 `elapsedRealtimeNanos`。
 - 不调用任何隐藏 API，不修改 `Location.isMock()`，不触及设备完整性/OEM 检测。
@@ -198,7 +196,7 @@ app/src/main/java/com/campusmock/
 gradlew.bat testDebugUnitTest
 ```
 
-结果（2026-11-21）：**39 个测试全部通过，0 失败**。
+v1.4 结果（2026-11-29）：**45 个测试全部通过，0 失败**。
 
 | 测试类 | 覆盖内容 |
 |---|---|
@@ -208,8 +206,9 @@ gradlew.bat testDebugUnitTest
 | `RouteFilesTest` | GPX 往返、属性顺序/引号、空轨迹、GeoJSON 往返、FeatureCollection 解析、导入后围栏校验 |
 | `PresetsTest` | 三个场地、唯一 ID、路线点数、路线长度范围、经纬度范围、预设副本隔离 |
 | `UpdateLogicTest` | GitHub Release JSON 解析、APK 资产筛选、无效 JSON、数字版本比较 |
+| `DiagnosticsTest` | 各定位来源的写入结果、失败记录、报告和日志 |
 
-### 真机验证（已完成，2026-11-21）
+### v1.3 真机验证（2026-11-21）
 
 设备：OPPO PKT110，Android 17（SDK 37），ColorOS。
 
@@ -229,11 +228,13 @@ gradlew.bat testDebugUnitTest
 
 尚未在真机覆盖：锁屏 5 分钟持续注入、1/12 km/h 全速段、顺/逆时针与有限圈数、围栏越界启动拦截、定位权限拒绝路径。
 
-### 设备/仪器测试（已编译，未运行）
+### v1.4 Android 模拟器测试（2026-11-29）
 
-`app/src/androidTest/java/com/campusmock/MockLocationServiceTest.kt` 覆盖前台服务启动 → 单点注入 → 暂停 → 继续 → 停止并释放提供器的完整生命周期。
+Android 15（API 35）模拟器通过 5 项仪器测试。GPS、Network、系统融合定位和 Google Play 融合定位都收到带模拟标记的路线坐标。测试也覆盖后台持续写入、暂停、继续和停止后清除模拟位置。
 
-自动化仪器测试**仍未执行**（无可用模拟器）；上述真机手工验证已完成同一核心链路。在真机上运行前需要：
+禁用模拟器的 Google Play 服务后复测，GPS、Network 和系统融合定位仍返回模拟坐标。诊断页将 Google Play 融合定位标为不可用。
+
+在真机上运行仪器测试前需要完成以下步骤。
 
 1. 在开发者选项 → 位置信息 中将本应用选为模拟位置应用；
 2. 先手动打开一次应用（Android 12+ 限制后台启动前台服务）；
@@ -245,7 +246,7 @@ gradlew.bat testDebugUnitTest
 gradlew.bat lintDebug
 ```
 
-结果：通过（无 Error；仅有依赖版本可更新、`addTestProvider` 过时 API 等警告）。
+v1.4 结果为 0 错误、11 条警告，主要涉及可更新的依赖和电池优化权限。
 
 ### 建议继续手工验收
 
@@ -256,7 +257,7 @@ gradlew.bat lintDebug
 - 把围栏改小到路线越界，确认无法启动并显示越界坐标；
 - 在开发者选项中取消本应用的模拟位置授权，确认启动时给出明确错误且不创建提供器；
 - 在 Android 14+ 上拒绝定位权限，确认启动被拒绝并提示原因；
-- 点击“检查更新”：v1.3 应显示“已是最新版本”；发布 v1.4 后应能下载、校验签名并打开系统安装器。
+- 在 v1.3 点击“检查更新”，应能找到 v1.4、下载并校验安装包，然后打开系统安装器。
 
 单点注入由服务启动时立即推送路线起点覆盖；连续移动由 `RoutePath` / `RoutePlayer` 单元测试覆盖。核心链路已在真机确认；其余项目按上述清单继续验收。
 
@@ -265,13 +266,13 @@ gradlew.bat lintDebug
 - **预设坐标未实地校准**：围栏来自 OSM 边界，路线为拟合椭圆，不等同于跑道分道线；请现场调整后勾选“已现场校准”。
 - **ColorOS 后台冻结**：即使有前台服务、唤醒锁和电池白名单，ColorOS 的默认“智能优化后台运行”仍可能在切后台约 6 秒后冻结本应用。请在应用详情 → 耗电管理中选择 **完全允许后台行为**、允许自启动，并在最近任务中锁定；仍被冻结时使用分屏让本应用保持可见。
 - **不保证第三方应用接受模拟位置**：乐跑（高德定位）会显示“GPS信号弱”并忽略 mock 轨迹；部分应用会读取 mock 标记、使用自有风控或忽略测试提供器。本工具不做任何隐藏或绕过。
-- **仅注入 GPS 测试提供器**：未创建 `network` 测试提供器。Google Play Services 融合定位在部分机型/版本上可能仍使用真实定位；模拟定位 App 被选中时通常可收到 mock 位置，但不作保证。
+- **定位来源取决于设备**：Android 10–11 提供 GPS 和 Network 模拟。系统融合定位从 Android 12 起启用。Google Play 融合定位需要兼容的 Google Play 服务。第三方应用仍可能依据自己的定位来源、缓存或模拟标记显示不同结果。
 - **系统/OEM 后台限制**：ColorOS 的省电策略、自启动管理可能终止后台服务；应用已提供前台服务与唤醒锁，但无法覆盖所有厂商策略。
 - **唤醒锁最长 6 小时**：超时后模拟继续运行但 CPU 可能休眠；重新开始会话会重新获取。
 - **在线地图依赖网络与 OSM 瓦片服务**：切到“在线地图”时会访问 `tile.openstreetmap.org`，受 OSM 瓦片使用政策约束；网络受限或被阻断时底图可能空白，但围栏、路线、模拟不受影响。瓦片缓存在应用私有目录，已浏览区域可离线查看。默认的“离线示意”完全不联网。
 - **在线底图不是卫星影像**：OSM 标准底图是街道/地形示意，用于核对场地位置；预设坐标仍标记为“待现场校准”。
 - **仅支持闭合路线**：导入的 GPX/GeoJSON 必须首尾相接（15 m 内视为闭合，加载时会去掉重复末点）；开放轨迹会被拒绝。
-- **Android 14+ 需要定位权限**：这是前台 `location` 服务的系统要求，应用本身并不读取真实位置。
+- **Android 14+ 需要定位权限**：这是前台 `location` 服务的系统要求。定位诊断打开时会监听各来源的实时回调，可能显示真实位置。
 - **应用内更新依赖 GitHub**：更新检查与 APK 下载需要能访问 `api.github.com` 和 `github.com`；网络受限时会失败。更新包必须与已安装应用同签名，Debug 签名换机/换电脑后会被校验拒绝；安装时还需允许“安装未知应用”。
 - **Debug 签名**：当前 APK 使用 Android Debug 证书，仅适合自用测试；正式分发请配置自己的 release 签名，并保证所有更新包使用同一密钥。
 
