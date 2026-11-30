@@ -53,7 +53,7 @@ gradlew.bat lintDebug
 app/build/outputs/apk/debug/app-debug.apk
 ```
 
-- 当前源码版本为 1.5（versionCode 6），未发布；线上最新为 1.4（versionCode 5）。
+- 当前版本为 1.5（versionCode 6），已发布到 GitHub Releases。
 - 签名：Android Debug 证书（仅用于测试安装，不用于上架）
 
 已发布的安装包见 GitHub Releases：
@@ -197,7 +197,7 @@ app/src/main/java/com/campusmock/
 gradlew.bat testDebugUnitTest
 ```
 
-v1.4 结果（2026-11-29）：**45 个测试全部通过，0 失败**。加入步数驱动后（2026-11-30）：**49 个测试全部通过，0 失败**。
+v1.4 结果（2026-11-29）：**45 个测试全部通过，0 失败**。v1.5 结果（2026-11-30）：**50 个测试全部通过，0 失败**。
 
 | 测试类 | 覆盖内容 |
 |---|---|
