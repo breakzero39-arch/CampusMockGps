@@ -22,6 +22,8 @@ import com.campusmock.core.RoutePath
 import com.campusmock.core.RoutePlayer
 import com.campusmock.core.RoutePoint
 import com.campusmock.core.RunClock
+import com.campusmock.core.STEP_LENGTH_M
+import com.campusmock.core.stepSpeedMps
 import com.campusmock.diagnostics.Diagnostics
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -72,6 +74,12 @@ class MockLocationService : Service() {
     private var paused = false
 
     private var speedMps = 0.0
+
+    /** Speed actually applied on the last tick (constant config, or measured from steps). */
+    private var lastEffectiveSpeed = 0.0
+
+    private var sensorMode = false
+    private var stepSource: StepSource? = null
 
     private var lastPosition: LatLng? = null
 
@@ -138,6 +146,7 @@ class MockLocationService : Service() {
         tickJob = null
         releaseProviders()
         releaseWakeLock()
+        stopStepSource()
         Engine.plan = null
         Engine.state.value = Engine.state.value.copy(
             active = false,
@@ -166,6 +175,7 @@ class MockLocationService : Service() {
         path = routePath
         player = RoutePlayer(routePath.lengthM, request.config.cycles)
         speedMps = (request.config.speedKmh / 3.6).coerceAtLeast(0.1)
+        sensorMode = request.config.sensorMode
         clock = RunClock()
         clock.start(SystemClock.elapsedRealtime())
         lastTickMs = SystemClock.elapsedRealtime()
@@ -180,10 +190,13 @@ class MockLocationService : Service() {
         )
         acquireWakeLock()
         GoogleMockLocation.start(applicationContext)
+        startStepSource()
+        // In sensor mode the tester has not walked yet, so report 0 until the first steps land.
+        lastEffectiveSpeed = if (sensorMode) 0.0 else speedMps
 
         val first = routePath.pointAt(0.0)
         lastPosition = first.position
-        if (!inject(first, speedMps)) return
+        if (!inject(first, lastEffectiveSpeed)) return
         updateNotification("模拟中 · ${request.siteName}")
         publish()
         startTicking()
@@ -214,10 +227,18 @@ class MockLocationService : Service() {
         val activePlayer = player ?: return
         val routePath = path ?: return
 
-        activePlayer.advance(dtSeconds, speedMps)
+        val speed = if (sensorMode) {
+            val steps = stepSource?.drainSteps() ?: 0
+            Diagnostics.recordSteps(steps)
+            stepSpeedMps(steps, dtSeconds)
+        } else {
+            speedMps
+        }
+        lastEffectiveSpeed = speed
+        activePlayer.advance(dtSeconds, speed)
         val point = routePath.pointAt(activePlayer.travelledM)
         lastPosition = point.position
-        if (!inject(point, speedMps)) return
+        if (!inject(point, speed)) return
         publish()
 
         if (activePlayer.finished) {
@@ -234,6 +255,7 @@ class MockLocationService : Service() {
         clock.pause(now)
         lastTickMs = now
         releaseWakeLock()
+        stopStepSource()
         Diagnostics.setService(true, true)
         Diagnostics.log("I", "session paused")
         plan?.let { updateNotification("已暂停 · ${it.siteName}") }
@@ -247,6 +269,7 @@ class MockLocationService : Service() {
         lastTickMs = now
         clock.start(now)
         acquireWakeLock()
+        startStepSource()
         Diagnostics.setService(true, false)
         Diagnostics.log("I", "session resumed")
         plan?.let { updateNotification("模拟中 · ${it.siteName}") }
@@ -262,6 +285,8 @@ class MockLocationService : Service() {
         tickJob = null
         releaseProviders()
         releaseWakeLock()
+        stopStepSource()
+        lastEffectiveSpeed = 0.0
 
         Engine.state.value = Engine.state.value.copy(
             active = false,
@@ -290,6 +315,8 @@ class MockLocationService : Service() {
         tickJob = null
         releaseProviders()
         releaseWakeLock()
+        stopStepSource()
+        lastEffectiveSpeed = 0.0
         Engine.reportError(message)
         plan = null
         path = null
@@ -312,9 +339,30 @@ class MockLocationService : Service() {
             elapsedMs = clock.elapsedMs(now),
             completedCycles = activePlayer?.completedCycles ?: 0,
             lapLengthM = path?.lengthM ?: 0.0,
-            speedMps = if (paused) 0.0 else speedMps,
+            speedMps = if (paused) 0.0 else lastEffectiveSpeed,
             message = null
         )
+    }
+
+    // ---------------------------------------------------------------- step sensor
+
+    /** Falls back to the constant speed when the device has no step detector or lacks permission. */
+    private fun startStepSource() {
+        if (!sensorMode || stepSource != null) return
+        val source = StepSource(applicationContext)
+        if (!source.available || !source.start()) {
+            source.stop()
+            sensorMode = false
+            Diagnostics.log("W", "step sensor unavailable; using constant speed")
+            return
+        }
+        stepSource = source
+        Diagnostics.log("I", "step sensor started step=${STEP_LENGTH_M}m")
+    }
+
+    private fun stopStepSource() {
+        stepSource?.stop()
+        stepSource = null
     }
 
     // ---------------------------------------------------------------- test provider

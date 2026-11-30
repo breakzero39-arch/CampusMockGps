@@ -72,7 +72,10 @@ import com.campusmock.BuildConfig
 import com.campusmock.core.Geo
 import com.campusmock.core.LatLng
 import com.campusmock.core.RoutePath
+import com.campusmock.core.STEP_LENGTH_M
 import com.campusmock.core.Site
+import com.campusmock.core.cadenceForSpeedKmh
+import com.campusmock.core.speedKmhForCadence
 import com.campusmock.diagnostics.DiagnosticsActivity
 import com.campusmock.update.UpdateChecker
 import kotlinx.coroutines.Dispatchers
@@ -171,6 +174,12 @@ fun MainScreen(vm: MainViewModel) {
                 PackageManager.PERMISSION_GRANTED
             ) {
                 add(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            if (state.sensorMode &&
+                context.checkSelfPermission(Manifest.permission.ACTIVITY_RECOGNITION) !=
+                PackageManager.PERMISSION_GRANTED
+            ) {
+                add(Manifest.permission.ACTIVITY_RECOGNITION)
             }
         }
         if (needed.isEmpty()) {
@@ -487,6 +496,42 @@ fun MainScreen(vm: MainViewModel) {
                     valueRange = 1f..12f,
                     steps = 21
                 )
+                if (!state.sensorMode) {
+                    Text(
+                        "≈ ${"%.0f".format(cadenceForSpeedKmh(state.speedKmh.toDouble()))} 步/分",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(90 to "慢走", 110 to "步行", 130 to "快走", 160 to "跑步")
+                            .forEach { (cadence, label) ->
+                                val kmh = speedKmhForCadence(cadence.toDouble()).toFloat()
+                                FilterChip(
+                                    selected = kotlin.math.abs(state.speedKmh - kmh) < 0.3f,
+                                    onClick = { vm.setSpeed(kmh) },
+                                    label = { Text("$label $cadence") }
+                                )
+                            }
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    FilterChip(
+                        selected = state.sensorMode,
+                        onClick = { vm.setSensorMode(!state.sensorMode) },
+                        label = { Text("用真实步数驱动") }
+                    )
+                }
+                if (state.sensorMode) {
+                    Text(
+                        "按手机计步器前进，每步 ${STEP_LENGTH_M} 米，速度滑块不再生效；" +
+                            "需要「身体活动」权限。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 Text(
                     "方向",
                     style = MaterialTheme.typography.bodyMedium
@@ -530,7 +575,7 @@ fun MainScreen(vm: MainViewModel) {
                         )
                     }
                 }
-                if (routeLength > 0 && state.speedKmh > 0) {
+                if (routeLength > 0 && state.speedKmh > 0 && !state.sensorMode) {
                     val lapSeconds = routeLength / (state.speedKmh / 3.6)
                     Text(
                         "单圈 ${"%.0f".format(routeLength)} 米 · 按当前速度约 ${formatClock((lapSeconds * 1000).toLong())}",

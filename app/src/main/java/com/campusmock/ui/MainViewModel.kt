@@ -48,6 +48,7 @@ data class UiState(
     val clockwise: Boolean = true,
     val cycles: Int = 0,
     val intervalMs: Long = 1000L,
+    val sensorMode: Boolean = false,
     val mockGranted: Boolean = false,
     val engine: Engine.Snapshot = Engine.Snapshot(),
     val update: UpdateState = UpdateState(),
@@ -71,6 +72,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             clockwise = store.clockwise,
             cycles = store.cycles,
             intervalMs = store.intervalMs,
+            sensorMode = store.sensorMode,
             mockGranted = MockPermission.isGranted(application)
         )
     )
@@ -113,6 +115,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val v = value.coerceIn(200L, 10_000L)
         store.intervalMs = v
         _state.update { it.copy(intervalMs = v) }
+    }
+
+    fun setSensorMode(value: Boolean) {
+        store.sensorMode = value
+        _state.update { it.copy(sensorMode = value) }
     }
 
     fun refreshMockPermission() {
@@ -279,6 +286,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             showError("Android 14 及以上运行前台定位服务需要授予定位权限")
             return
         }
+        if (s.sensorMode &&
+            context.checkSelfPermission(android.Manifest.permission.ACTIVITY_RECOGNITION) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            showError("需要「身体活动」权限才能用真实步数驱动")
+            return
+        }
         if (check.clearanceM < 1.0) {
             notice("提示：路线距围栏边缘仅 ${"%.1f".format(check.clearanceM)} 米")
         }
@@ -290,7 +304,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 speedKmh = s.speedKmh.toDouble(),
                 clockwise = s.clockwise,
                 cycles = s.cycles,
-                intervalMs = s.intervalMs
+                intervalMs = s.intervalMs,
+                sensorMode = s.sensorMode
             )
         )
         try {

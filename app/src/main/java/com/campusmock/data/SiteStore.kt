@@ -54,6 +54,12 @@ class SiteStore(context: Context) {
             prefs.edit().putLong(KEY_INTERVAL, value.coerceIn(200L, 10_000L)).apply()
         }
 
+    var sensorMode: Boolean
+        get() = prefs.getBoolean(KEY_SENSOR, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_SENSOR, value).apply()
+        }
+
     private companion object {
         const val KEY_SITES = "sites_json"
         const val KEY_SELECTED = "selected_site"
@@ -61,5 +67,6 @@ class SiteStore(context: Context) {
         const val KEY_CLOCKWISE = "clockwise"
         const val KEY_CYCLES = "cycles"
         const val KEY_INTERVAL = "interval_ms"
+        const val KEY_SENSOR = "sensor_mode"
     }
 }

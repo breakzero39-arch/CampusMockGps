@@ -255,7 +255,7 @@ private fun InjectionCard(snapshot: DiagnosticsSnapshot) {
         }
         Text(
             "injections=${snapshot.injectionCount} failures=${snapshot.injectionFailures} " +
-                "ticks=${snapshot.tickCount}",
+                "ticks=${snapshot.tickCount} steps=${snapshot.stepCount}",
             fontFamily = FontFamily.Monospace,
             fontSize = 12.sp
         )

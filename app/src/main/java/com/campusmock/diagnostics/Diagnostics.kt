@@ -67,6 +67,8 @@ data class DiagnosticsSnapshot(
     val lastTickGapMs: Long = 0,
     val tickCount: Long = 0,
     val timeoutCount: Long = 0,
+    /** Real steps consumed from the step detector (sensor-driven mode only). */
+    val stepCount: Long = 0,
     val providers: Map<String, ProviderState> = emptyMap(),
     val serviceActive: Boolean = false,
     val servicePaused: Boolean = false,
@@ -228,6 +230,11 @@ object Diagnostics {
         }
     }
 
+    fun recordSteps(steps: Int) {
+        if (steps <= 0) return
+        mutate { it.copy(stepCount = it.stepCount + steps) }
+    }
+
     fun clear() {
         synchronized(lock) {
             injectionSeq = 0L
@@ -261,7 +268,8 @@ object Diagnostics {
             }
             appendLine(
                 "ticks=${s.tickCount} lastGap=${s.lastTickGapMs}ms " +
-                    "configured=${s.configuredIntervalMs}ms timeouts=${s.timeoutCount}"
+                    "configured=${s.configuredIntervalMs}ms timeouts=${s.timeoutCount} " +
+                    "steps=${s.stepCount}"
             )
             if (readings.isNotEmpty()) {
                 appendLine("system callbacks:")

@@ -40,7 +40,9 @@ data class SimConfig(
     /** 0 means unlimited. */
     val cycles: Int = 0,
     val intervalMs: Long = 1000L,
-    val altitudeM: Double = 20.0
+    val altitudeM: Double = 20.0,
+    /** Advance by real step-detector events instead of [speedKmh]. */
+    val sensorMode: Boolean = false
 )
 
 data class RoutePoint(val position: LatLng, val bearingDeg: Double)
